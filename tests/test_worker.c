@@ -105,7 +105,7 @@ int main(void)
     assert(has("Torque before: VTG=1230 xDrive=on target=100 actual=100 clutch=02 speed=0"));
     assert(writes==1 && passive==1);
     choose(NULL,VTG);
-    assert(wait_for("Torque live: VTG=1230 xDrive=off target=0 actual=0 clutch=02 speed=60",60));
+    assert(wait_for("Torque live: VTG=1230 xDrive=off target=0 actual=0 clutch=02 speed=6.0",60));
     assert(writes==1);
     assert(rows(NULL,list,32)>6);
     assert(!strcmp(list[2],"VTG: LMV_84 1230") && !strcmp(list[7],"Par real: 0 Nm"));

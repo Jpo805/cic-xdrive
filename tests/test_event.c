@@ -29,7 +29,13 @@ static void real_parcels(CicFwHostV1 *h){
     busy=0;
     check_off=waiting_for_zero=1;
     send(231,"\0\0\0\xe7\0\0\0\x32",8);
-    assert(speed==50 && waiting_for_zero && !busy && !stopped(time(NULL)));
+    assert(speed==50 && waiting_for_zero && !busy);
+    send(231,"\0\0\0\xe7\0\0\5\x14",8);   /* 130.0 km/h */
+    assert(speed==1300 && waiting_for_zero && !busy);
+    send(231,"\0\0\0\xe7\0\0\xff\xff",8);
+    assert(speed==-1);
+    send(231,"\0\0\0\xe7\0\0\0\x01",8);
+    assert(speed==1 && waiting_for_zero && !busy && !stopped(time(NULL)));
     send(231,"\0\0\0\xe8\0\0\0\0",8);
     assert(speed==-1 && !busy);
     send(231,"\0\0\0\xe7\x42\x48\0\0",8);
@@ -97,7 +103,7 @@ int main(void){
     assert(event(NULL,2,231,"\0\0\0\0"));
     current.transfer_id=0x950;
     current.fault_count=3;
-    assert(rows(NULL,list,32)==6 && !strcmp(list[1],"Velocidad: 0"));
+    assert(rows(NULL,list,32)==6 && !strcmp(list[1],"Velocidad: 0 km/h"));
     assert(!strcmp(list[TOGGLE],"Desactivar xDrive"));
     current.lmv=0;
     assert(rows(NULL,list,32)==6 && !strcmp(list[TOGGLE],"Activar xDrive"));
@@ -159,6 +165,13 @@ int main(void){
     ask(1,0);settle(1,LMV_OK,&current,0);
     assert(!check_on && !forced);
     current.dsc_id=0;bench_ok=0;notice=LMV_NONE;again=0;
+    speed=1003;
+    rows(NULL,list,32);
+    assert(!strcmp(list[1],"Velocidad: 100.3 km/h"));
+    speed=5;
+    rows(NULL,list,32);
+    assert(!strcmp(list[1],"Velocidad: 0.5 km/h"));
+    speed=0;
     speed_time-=10;
     assert(rows(NULL,list,2)==2 && strstr(list[1],DASH));
     busy=0;

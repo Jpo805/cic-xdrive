@@ -64,6 +64,7 @@ static const char *service_label(void)
 static int rows(void *p,char out[][CICFW_ROW_MAX],int max)
 {
     int n=0,i;
+    char at[24];
     unsigned long id;
     const Vtg *v=&current.vtg;
     time_t now=time(NULL);
@@ -101,7 +102,7 @@ static int rows(void *p,char out[][CICFW_ROW_MAX],int max)
         ROW("xDrive: %s",drive_label());
         if(speed<0 || now<speed_time || now-speed_time>3)
             ROW("%s: " DASH,T("Velocidad","Speed"));
-        else ROW("%s: %d",T("Velocidad","Speed"),speed);
+        else ROW("%s: %s km/h",T("Velocidad","Speed"),speed_text(at,sizeof at,speed));
         ROW("%s",toggle_label());
         if(!automatic && !auto_allowed(&current))
             ROW("%s",T("Al arrancar: no disponible","At startup: unavailable"));

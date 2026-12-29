@@ -56,7 +56,8 @@ static int load_auto(void)
 static Snapshot current;
 static int details,queued,hidden,spanish=1;
 static time_t torque_due;
-static int speed=-1,speedlock=-1,moving_logged;
+static int speed=-1;                /* tenths of km/h, -1 = unknown */
+static int speedlock=-1,moving_logged;
 static time_t speed_time;
 
 /* Speedlock is a veto only: with it set, a zero speed is not trusted. */
@@ -113,14 +114,15 @@ static int report(const Snapshot *s)
     return fclose(f)==0 && ok;
 }
 
-/* The CIC sends the model id (4 bytes) followed by the value (4 bytes). */
+/* The CIC sends the model id (4 bytes) followed by the value (4 bytes) in tenths
+ * of km/h: vehicle.speed is the raw CCarSpeed, which HmiMain compares with km/h * 10. */
 static int speed_value(const unsigned char *buf,int n)
 {
     if(n!=4 && n!=6 && n!=8) return -1;
     if(n==8 && (buf[0] || buf[1] || buf[2] || buf[3]!=231)) return -1;
     buf+=n-4;
-    if(buf[0] || buf[1] || buf[2]>1) return -1;
-    return (buf[2]*256+buf[3]<=400)?buf[2]*256+buf[3]:-1;
+    if(buf[0] || buf[1]) return -1;
+    return (buf[2]*256+buf[3]<=4000)?buf[2]*256+buf[3]:-1;
 }
 static const char *names[]={"Velocidad","Freno estacion.","Speedlock"};
 static unsigned samples[3];
@@ -224,12 +226,19 @@ static enum ClearResult auto_clear(BdTransport *t,Snapshot *s)
     return service_clear(t,record,&review,s,at_rest,log_faults);
 }
 
+static const char *speed_text(char *out,size_t size,int tenths)
+{
+    if(tenths<=0) snprintf(out,size,"%d",tenths);
+    else snprintf(out,size,"%d.%d",tenths/10,tenths%10);
+    return out;
+}
+
 /* One torque reading in its own session, with a summary line in the log.
  * The raw replies are logged as well. Returns 0 if the car was not reached. */
 static int torque_sample(BdTransport *t,Snapshot *s,const char *when)
 {
-    char line[160],target[16]="-",actual[16]="-";
-    int kmh;
+    char line[160],target[16]="-",actual[16]="-",at[24];
+    int tenths;
     if(!torque_known(s->transfer_id)) return 0;
     if(t->open(t->ctx,0)) return 0;
     read_torque(t,record,s);
@@ -237,11 +246,11 @@ static int torque_sample(BdTransport *t,Snapshot *s,const char *when)
     if(s->vtg.valid&(1u<<TARGET)) snprintf(target,sizeof target,"%.0f",s->vtg.value[TARGET]);
     if(s->vtg.valid&(1u<<ACTUAL)) snprintf(actual,sizeof actual,"%.0f",s->vtg.value[ACTUAL]);
     pthread_mutex_lock(&lock);
-    kmh=speed;
+    tenths=speed;
     pthread_mutex_unlock(&lock);
-    snprintf(line,sizeof line,"Torque %s: VTG=%lX xDrive=%s target=%s actual=%s clutch=%02X speed=%d",
+    snprintf(line,sizeof line,"Torque %s: VTG=%lX xDrive=%s target=%s actual=%s clutch=%02X speed=%s",
              when,s->transfer_id,s->lmv==0?"off":s->lmv==1?"on":"unknown",target,actual,
-             s->clutch<0?0xff:(unsigned)s->clutch,kmh);
+             s->clutch<0?0xff:(unsigned)s->clutch,speed_text(at,sizeof at,tenths));
     record(line);
     return 1;
 }
@@ -460,7 +469,7 @@ static int start(const CicFwHostV1 *h,void **self)
     initialized=busy=0;
     memset(&current,0,sizeof current);
     current.lmv=current.clutch=current.fault_count=current.vtg.faults=-1;
-    record("xDrive Diagnosis 0.8.4 LMV write + manual DSC service");
+    record("xDrive Diagnosis 0.8.5 LMV write + manual DSC service");
     return pthread_create(&thread,NULL,worker,NULL)?-1:0;
 }
 static void stop(void *p)
