@@ -61,11 +61,11 @@ With the DSC functions the change lasts for the current ignition cycle only. The
 
 | Series | Controller | Request | Confirmation |
 | --- | --- | --- | --- |
-| F | DSC `0F1620` · `0F1860` · `0F1BD0` · `0F2510` · `0F2850` | UDS `2E DB E1 00` off, `01` on (`LMV_FUNKTION`) | Read back `22 DB E1` |
+| F | DSC `0F1060` · `0F1620` · `0F1860` · `0F1BD0` · `0F2510` · `0F2850`, and any other that answers `22 DB E1` in a car with a transfer case | UDS `2E DB E1 00` off, `01` on (`LMV_FUNKTION`) | Read back `22 DB E1` |
 | E with VGSG70 or VGSG90 | DXC `0BC1` · `0BC5` · `0BC8` · `0BC9` · `0BCA` | KWP `31 20 01` clutch passive, `31 20 00` active (`STEUERN_KUPPLUNG`) | Reply `71 20 xx` |
 | E with LMV_84 (`1230`: E84, E70 40d) | Transfer case `0x19` | `2E F0 16 01 FF 01 4E 10` clutch open, `2E F0 16 00 FF 00 4E 20` normal (`STEUERN_PRUEFSTAND`) | Read back `22 40 12` |
 
-On the DSC `0F1060` (F10, F11) the plugin shows the state but does not change it, and the button says so.
+If the car has none of these functions, the button reads **Switching unavailable on this car**.
 
 **LMV_84.** On these cars the transfer case controls its own clutch, so the plugin uses its test bench mode, a workshop function that fixes the torque request to an open clutch. The normal control of the front axle stops while it is active.
 
@@ -134,7 +134,7 @@ The worker identifies the DSC and transfer case before choosing a decoder. The c
 | Protocol | Controller identifiers | Reading |
 | --- | --- | --- |
 | KWP | VGSG90 `0950` · VGSG70 `0D60` | Clutch state and fault from `STATUS_KUPPLUNG` |
-| UDS | DSC `0F1620` · `0F1860` · `0F1BD0` · `0F2510` · `0F2850` | LMV function activation flag |
+| UDS | DSC `0F1060` · `0F1620` · `0F1860` · `0F1BD0` · `0F2510` · `0F2850` | LMV function activation flag |
 
 For example, the VGSG response byte `0x02` produces **Ready** and **No fault** on the detail page. The low nibble describes readiness and the high nibble describes the clutch fault. The DSC fault count comes from a separate request.
 

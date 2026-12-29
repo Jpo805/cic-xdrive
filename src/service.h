@@ -71,9 +71,16 @@ enum LmvResult {
 
 static unsigned last_nrc;            /* code of the last rejected write */
 
+/* DSC units with LMV_FUNKTION (DB E1) in their diagnosis file. */
+static int lmv_dsc(unsigned long id)
+{
+    return id==0xf1060 || id==0xf1620 || id==0xf1860 || id==0xf1bd0 || id==0xf2510 || id==0xf2850;
+}
+
 static int lmv_supported(const Snapshot *s)
 {
-    return s->uds && lmv_dsc(s->dsc_id);
+    /* An unlisted DSC counts when it answers the state and the car has a transfer case. */
+    return s->uds && (lmv_dsc(s->dsc_id) || (s->dsc_id && s->transfer_id && s->lmv>=0));
 }
 
 static enum LmvResult lmv_write(BdTransport *t,Logger log,const Snapshot *s,int want,

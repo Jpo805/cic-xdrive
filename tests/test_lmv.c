@@ -62,7 +62,7 @@ int main(void){
     enum LmvResult expected[]={LMV_OK,LMV_STOPPED,LMV_REJECTED,LMV_FAILED,LMV_UNVERIFIED,LMV_UNVERIFIED};
     int now;
     assert(lmv_dsc(0xf1620) && lmv_dsc(0xf2850) && !lmv_dsc(0xf1480) && !lmv_dsc(0xbca));
-    assert(lmv_readable(0xf1620) && lmv_readable(0xf1060) && !lmv_dsc(0xf1060) && !lmv_readable(0xbca));
+    assert(lmv_dsc(0xf1060));
     s.uds=1;s.dsc_id=0xf1860;
     for(fail=0;fail<6;fail++){
         writes=st=0;value=s.lmv=1;
@@ -80,7 +80,7 @@ int main(void){
     assert(lmv_write(&t,record,&s,0,stationary,&now)==LMV_UNSUPPORTED);
     s.lmv=1;s.uds=0;
     assert(lmv_write(&t,record,&s,0,stationary,&now)==LMV_UNSUPPORTED);
-    s.uds=1;s.dsc_id=0xbc1;
+    s.uds=1;s.dsc_id=0xbc1;s.transfer_id=0;
     assert(lmv_write(&t,record,&s,0,stationary,&now)==LMV_UNSUPPORTED && writes==1);
     memset(&s,0,sizeof s);
     s.dsc_id=0xbc1;s.transfer_id=0x950;kwp=1;
@@ -113,7 +113,13 @@ int main(void){
     assert(bench_write(&t,record,&s,1,stationary,&now)==LMV_OK && now==1 && releases==1 && !mode);
     s.transfer_id=0x950;
     assert(bench_write(&t,record,&s,0,stationary,&now)==LMV_UNSUPPORTED);
-    s.uds=1;s.dsc_id=0xf1060;s.transfer_id=0xf1480;
+    s.uds=1;s.dsc_id=0xf1060;s.transfer_id=0xf1480;s.lmv=-1;
+    assert(switchable(&s) && auto_allowed(&s));
+    s.dsc_id=0xf9999;                   /* not listed: its own answer decides */
     assert(!switchable(&s) && !auto_allowed(&s));
+    s.lmv=1;
+    assert(switchable(&s) && auto_allowed(&s));
+    s.transfer_id=0;
+    assert(!switchable(&s));
     return 0;
 }

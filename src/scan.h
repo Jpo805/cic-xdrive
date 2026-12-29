@@ -132,18 +132,6 @@ static void read_vtg(BdTransport *t, Logger log, Snapshot *s,int uds)
     }
 }
 
-/* DSC units with LMV_FUNKTION (DB E1) in their diagnosis file. */
-static int lmv_dsc(unsigned long id)
-{
-    return id==0xf1620 || id==0xf1860 || id==0xf1bd0 || id==0xf2510 || id==0xf2850;
-}
-
-/* These also answer the state (22 DB E1), but are not switched: 0F1060 (F10, F11). */
-static int lmv_readable(unsigned long id)
-{
-    return lmv_dsc(id) || id==0xf1060;
-}
-
 static void scan(BdTransport *t, Logger log, Snapshot *s,int details)
 {
     static const unsigned char lmv[]={0x22,0xdb,0xe1}, clutch[]={0x21,1};
@@ -170,7 +158,7 @@ static void scan(BdTransport *t, Logger log, Snapshot *s,int details)
     vg=identify(t,log,0x19,uds);
     if(!id && !vg) { uds=0; vg=identify(t,log,0x19,0); }
     s->transfer_id=vg;
-    if(uds && lmv_readable(id)) {
+    if(uds && id) {        /* any DSC may have the function: its answer decides */
         n=request(t,log,0x29,lmv,sizeof lmv,r);
         if(n==4 && !memcmp(r,"\x62\xdb\xe1",3) && r[3]<=1) {
             s->lmv=r[3];

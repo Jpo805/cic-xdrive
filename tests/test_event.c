@@ -115,8 +115,8 @@ int main(void){
     assert(rows(NULL,list,32)==7 && !strcmp(list[TOGGLE],"Desactivar xDrive"));
     assert(!strcmp(list[6],"Rechazado por el coche (22)"));
     notice=LMV_NONE;
-    /* 0F1060 is read only: neither row does anything. */
-    current.uds=1;current.dsc_id=0xf1060;current.transfer_id=0xf1480;busy=0;
+    /* No LMV function: neither row does anything. */
+    current.uds=1;current.lmv=-1;current.dsc_id=0xf9999;current.transfer_id=0xf1480;busy=0;
     rows(NULL,list,32);
     assert(strstr(list[TOGGLE],"no disponible") && strstr(list[AUTO],"no disponible"));
     choose(NULL,TOGGLE);
