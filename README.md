@@ -55,6 +55,8 @@ Only ignition on (KL15) is needed. The engine can stay off. A missing, expired o
 
 ## Disabling xDrive
 
+> **No car has confirmed the disconnect yet.** The requests are the ones of the BMW diagnosis files, but so far no owner has reported a car that drives with two wheels after them. Look at the row **xDrive** and at the CFW log, which keeps the request and the exact answer of the controller, and do not count on the disconnect for a dynamometer or for towing.
+
 The change lasts for the current ignition cycle only. The controller drops it when the ignition goes off, so **Disable at startup** applies it again on each start.
 
 | Series | Controller | Request | Confirmation |
@@ -62,7 +64,9 @@ The change lasts for the current ignition cycle only. The controller drops it wh
 | F | DSC `0F1620` · `0F1860` · `0F1BD0` · `0F2510` · `0F2850` | UDS `2E DB E1 00` off, `01` on (`LMV_FUNKTION`) | Read back `22 DB E1` |
 | E | DXC `0BC1` · `0BC5` · `0BC8` · `0BC9` · `0BCA` with a transfer case | KWP `31 20 01` clutch passive, `31 20 00` active (`STEUERN_KUPPLUNG`) | Reply `71 20 xx` |
 
-After a verified change the plugin waits two seconds, reads the DSC fault list and clears it without asking again. Codes go to the CFW log and no file is saved. The screen shows no result line. Check the CFW log for rejected or unverified writes. On E-series cars the plugin remembers the confirmed state for the session, because the controller has no read job for it.
+On the DSC `0F1060` (F10, F11) the plugin shows the state but does not change it.
+
+After a verified change the plugin waits two seconds, reads the DSC fault list and clears it without asking again. Codes go to the CFW log and no file is saved. The screen shows no result line. The CFW log keeps the answer to every write, also the rejected ones with their code. On E-series cars the plugin remembers the confirmed state for the session, because the controller has no read job for it.
 
 ## DSC fault memory
 
