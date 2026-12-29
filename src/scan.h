@@ -61,6 +61,21 @@ static int read_clutch_84(BdTransport *t,Logger log)
     return r[4]*16+r[3];
 }
 
+/* Torque request of the LMV_84 test bench mode, 1/8 Nm with 2500 Nm as zero: 0 and -2 (clutch open). */
+#define BENCH_ZERO 0x4e20u
+#define BENCH_OPEN 0x4e10u
+
+/* STATUS_PRUEFSTAND: 1 = normal control, 0 = bench mode with the clutch open, -1 = unknown. */
+static int read_bench_84(BdTransport *t,Logger log)
+{
+    static const unsigned char q[]={0x22,0x40,0x12};
+    unsigned char r[512];
+    int n=request(t,log,0x19,q,sizeof q,r);
+    if(n!=10 || memcmp(r,"\x62\x40\x12",3)) return -1;
+    if(r[3]==0) return 1;
+    return r[3]==1 && word(r+6)==BENCH_OPEN ? 0 : -1;
+}
+
 /* Requested and actual front axle torque; a value without an answer is left invalid. */
 static void read_torque(BdTransport *t,Logger log,Snapshot *s)
 {
@@ -165,7 +180,10 @@ static void scan(BdTransport *t, Logger log, Snapshot *s,int details)
         if(n>=3 && r[0]==0x61 && r[1]==1) {
             s->clutch=r[2];
         }
-    } else if(!uds && vg==0x1230 && !details) s->clutch=read_clutch_84(t,log);
+    } else if(!uds && vg==0x1230) {
+        if(!details) s->clutch=read_clutch_84(t,log);
+        s->lmv=read_bench_84(t,log);
+    }
     if(details) read_vtg(t,log,s,uds);
     if(!id) goto done;
     n=request(t,log,0x29,uds?BD_REQ_UDS_DTC:BD_REQ_KWP_DTC,uds?3:4,r);

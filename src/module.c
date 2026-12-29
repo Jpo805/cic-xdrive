@@ -17,6 +17,13 @@ static int fault_page,confirm_clear,clear_job,check_off,check_on;
 static int fault_offset,waiting_for_zero;
 static enum ClearResult result;
 static int e_state=-1;
+static int again;                   /* a button was pressed while the worker was busy */
+static int from_auto;               /* the pending disable comes from the preference */
+static int forced;                  /* E series: a disable was sent without a confirmation */
+static int confirm_bench,bench_ok;  /* LMV_84 question, and its answer for one write */
+static int attempts;
+static enum LmvResult notice;
+#define MAX_ATTEMPTS 3
 enum { TOGGLE=2, AUTO, FAULTS, VTG };
 
 
@@ -67,10 +74,10 @@ static int at_rest(void)
     return ready;
 }
 
-/* The 60 s scan runs only while xDrive is disabled or a disable is wanted. */
+/* The 60 s scan runs only while xDrive is disabled or a change is wanted. */
 static void refresh_monitoring(void)
 {
-    monitoring=check_off || automatic || current.lmv==0;
+    monitoring=check_off || check_on || automatic || current.lmv==0;
 }
 
 static int service_ready(void)
@@ -128,12 +135,12 @@ static int32_t event(void *self,uint32_t kind,uint32_t id,const void *parcel)
     if(kind==CICFW_MOD_EV_VISIBILITY) {
         pthread_mutex_lock(&lock);
         hidden=!id;
-        if(hidden) confirm_clear=0;
+        if(hidden) confirm_clear=confirm_bench=0;
         pthread_cond_signal(&wake);
         pthread_mutex_unlock(&lock);
         return 0;
     }
-    if(kind==CICFW_MOD_EV_BACK_POLICY) return (details || fault_page)?CICFW_BACK_PROVIDED:0;
+    if(kind==CICFW_MOD_EV_BACK_POLICY) return (details || fault_page || confirm_bench)?CICFW_BACK_PROVIDED:0;
     if(kind!=CICFW_MOD_EV_DATA_UPDATE) return 0;
     if(id==238) {
         unsigned lang=0;
@@ -167,9 +174,9 @@ static int32_t event(void *self,uint32_t kind,uint32_t id,const void *parcel)
         time_t now=time(NULL);
         first=first || now!=speed_time || (value<0)!=(speed<0);
         if(speed<0 && value>=0) pthread_cond_signal(&wake);
-        if(value!=0 && confirm_clear) { confirm_clear=0; first=1; }
+        if(value!=0 && (confirm_clear || confirm_bench)) { confirm_clear=confirm_bench=0; first=1; }
         if(value!=0 && !moving_logged) { moving_logged=1; i=1; }
-        if(value==0 && speedlock!=1 && waiting_for_zero && check_off) {
+        if(value==0 && speedlock!=1 && waiting_for_zero && (check_off || check_on)) {
             waiting_for_zero=0;
             busy=1;
             pthread_cond_signal(&wake);
@@ -179,7 +186,7 @@ static int32_t event(void *self,uint32_t kind,uint32_t id,const void *parcel)
     } else if(index==2 && n==5 && !buf[0] && !buf[1] && !buf[2] && buf[3]==233 && buf[4]<=1) {
         first=first || speedlock!=buf[4];
         speedlock=buf[4];
-        if(speedlock==1) confirm_clear=0;
+        if(speedlock==1) confirm_clear=confirm_bench=0;
     }
     pthread_mutex_unlock(&lock);
     if(i<=3) host->log(host->ctx,line);
@@ -238,12 +245,57 @@ static int torque_sample(BdTransport *t,Snapshot *s,const char *when)
     record(line);
     return 1;
 }
+
+/* Called with the lock after an attempt. A request ends when the controller has
+ * answered it; without an answer it is tried again, MAX_ATTEMPTS times in all. */
+static void settle(int want,enum LmvResult r,const Snapshot *s,int allowed)
+{
+    int done=r==LMV_OK || r==LMV_SAME;
+    if(!s->uds && !want && (r==LMV_UNVERIFIED || r==LMV_FAILED)) forced=1;
+    if(want && r!=LMV_STOPPED) forced=0;
+    if(want?!check_on:!check_off) return;       /* cancelled meanwhile */
+    if(r==LMV_STOPPED) {
+        /* A confirmed bench mode is for now, not for the next traffic light. */
+        if(bench_supported(s) && !want) { check_off=0; notice=r; }
+        return;
+    }
+    if(bench_supported(s) && !want && !allowed) {
+        check_off=0;
+        confirm_bench=!from_auto && !hidden && !details && !fault_page && stopped(time(NULL));
+        return;
+    }
+    notice=done?LMV_NONE:r;
+    if(done) {
+        attempts=0;
+        if(want) check_on=0;
+        else if(bench_supported(s)) check_off=0;
+        return;                                 /* otherwise the disable is kept up */
+    }
+    ++attempts;
+    if(r==LMV_UNSUPPORTED || attempts>=MAX_ATTEMPTS ||
+       ((want || !from_auto) && r!=LMV_FAILED)) {
+        check_on=check_off=attempts=0;
+    }
+}
+
+static void ask(int on,int preference_set)
+{
+    check_on=on;
+    check_off=!on;
+    from_auto=preference_set;
+    attempts=0;
+    notice=LMV_NONE;
+    waiting_for_zero=!stopped(time(NULL));
+    again=busy;
+    busy=1;
+}
+
 static void *worker(void *unused)
 {
     BdTransport t;
     Snapshot next;
     struct timespec deadline={0,0};
-    int saved,rc,full,service,want,now;
+    int saved,rc,full,service,want,now,allowed;
     enum LmvResult lmv;
     enum ClearResult outcome;
     Snapshot review;
@@ -251,7 +303,7 @@ static void *worker(void *unused)
     (void)unused;
     bd_moip_transport(&t);
     pthread_mutex_lock(&lock);
-    check_off=automatic=initial;
+    check_off=automatic=from_auto=initial;
     refresh_monitoring();
     waiting_for_zero=initial && !stopped(time(NULL));
     busy=1;
@@ -281,7 +333,7 @@ static void *worker(void *unused)
             time_t clock=time(NULL);
             struct timespec due;
             if(monitoring && clock>=deadline.tv_sec) {
-                if(!check_off || stopped(clock)) { busy=1; continue; }
+                if(!(check_off || check_on) || stopped(clock)) { busy=1; continue; }
                 deadline.tv_sec=clock+60;
             }
             if(torque_due>clock+30) torque_due=clock;
@@ -319,7 +371,7 @@ static void *worker(void *unused)
                 }
             } else if(!monitoring) pthread_cond_wait(&wake,&lock);
             else if(pthread_cond_timedwait(&wake,&lock,&deadline)==ETIMEDOUT && monitoring) {
-                if(!check_off || stopped(time(NULL))) busy=1;
+                if(!(check_off || check_on) || stopped(time(NULL))) busy=1;
                 else {
                     clock_gettime(CLOCK_REALTIME,&deadline);
                     deadline.tv_sec+=60;
@@ -333,6 +385,8 @@ static void *worker(void *unused)
         clear_job=0;
         if(service) review=current;
         want=service?-1:check_off?0:check_on?1:-1;
+        allowed=bench_ok;
+        bench_ok=again=0;
         pthread_mutex_unlock(&lock);
         outcome=CLEAR_NONE;
         lmv=LMV_NONE;
@@ -340,33 +394,40 @@ static void *worker(void *unused)
         if(service) outcome=service_clear(&t,record,&review,&next,service_ready,report);
         else {
             scan(&t,record,&next,full);
-            if(!next.uds && e_state>=0) next.lmv=e_state;
-            if(want>=0 && next.lmv!=want && at_rest() && (lmv_supported(&next) || dxc_supported(&next)))
+            if(dxc_supported(&next) && e_state>=0) next.lmv=e_state;
+            if(want>=0 && next.lmv!=want && at_rest() && switchable(&next) &&
+               (want==1 || allowed || !bench_supported(&next)))
                 torque_sample(&t,&next,"before");
             if(want>=0 && lmv_supported(&next)) {
                 if(next.lmv==want) lmv=LMV_SAME;
                 else if(next.lmv==!want) lmv=lmv_write(&t,record,&next,want,at_rest,&now);
+                else lmv=LMV_FAILED;
                 if(lmv==LMV_OK || lmv==LMV_UNVERIFIED) next.lmv=now;
+            } else if(want>=0 && bench_supported(&next)) {
+                if(want==1 || allowed) {
+                    lmv=bench_write(&t,record,&next,want,at_rest,&now);
+                    next.lmv=now;
+                }
             } else if(want>=0 && dxc_supported(&next)) {
                 if(e_state==want) lmv=LMV_SAME;
                 else {
                     lmv=dxc_write(&t,record,&next,want,at_rest,&now);
                     if(lmv==LMV_OK) { e_state=now; next.lmv=now; }
                 }
-            } else if(want>=0) lmv=LMV_UNSUPPORTED;
+            } else if(want>=0) lmv=next.dsc_id?LMV_UNSUPPORTED:LMV_FAILED;
             if(lmv==LMV_STOPPED) record("xDrive write deferred: no recent zero speed");
-            if(lmv==LMV_OK) { int keep=next.lmv; outcome=auto_clear(&t,&next); next.lmv=keep; }
+            if(lmv==LMV_OK && !bench_supported(&next)) { int keep=next.lmv; outcome=auto_clear(&t,&next); next.lmv=keep; }
             if(lmv==LMV_OK || lmv==LMV_UNVERIFIED) torque_sample(&t,&next,"after");
         }
         pthread_mutex_lock(&lock);
-        if(want==1 && !service && lmv!=LMV_STOPPED && lmv!=LMV_FAILED) check_on=0;
-        refresh_monitoring();
+        if(want>=0) settle(want,lmv,&next,allowed);
         clock_gettime(CLOCK_REALTIME,&deadline);
         deadline.tv_sec+=60;
         current=next;
+        refresh_monitoring();
         if(service || outcome!=CLEAR_NONE) result=outcome;
         if(fault_offset>=current.fault_count) fault_offset=0;
-        busy=queued && details;
+        busy=(queued && details) || again;
         queued=0;
         if(closing) continue;
         pthread_mutex_unlock(&lock);
@@ -385,6 +446,8 @@ static int start(const CicFwHostV1 *h,void **self)
     torque_due=0;
     check_on=check_off=fault_page=confirm_clear=clear_job=fault_offset=0;
     result=CLEAR_NONE;
+    again=from_auto=forced=confirm_bench=bench_ok=attempts=0;
+    notice=LMV_NONE;
     e_state=-1;
     speed=speedlock=-1;
     moving_logged=0;
@@ -397,7 +460,7 @@ static int start(const CicFwHostV1 *h,void **self)
     initialized=busy=0;
     memset(&current,0,sizeof current);
     current.lmv=current.clutch=current.fault_count=current.vtg.faults=-1;
-    record("xDrive Diagnosis 0.8.3 LMV write + manual DSC service");
+    record("xDrive Diagnosis 0.8.4 LMV write + manual DSC service");
     return pthread_create(&thread,NULL,worker,NULL)?-1:0;
 }
 static void stop(void *p)
@@ -416,7 +479,14 @@ static int choose(void *p,int row)
     (void)p;
     pthread_mutex_lock(&lock);
     if(closing || result==CLEAR_WORKING) goto done;
-    if(fault_page) {
+    if(confirm_bench) {
+        if(row==0) confirm_bench=0;
+        else if(row==4 && stopped(time(NULL))) {
+            confirm_bench=0;
+            bench_ok=1;
+            ask(0,0);
+        }
+    } else if(fault_page) {
         if(confirm_clear) {
             if(row==0 || row==4) confirm_clear=0;
             if(row==4 && !busy && stopped(time(NULL))) {
@@ -451,25 +521,22 @@ static int choose(void *p,int row)
     } else if(initialized) {
         switch(row) {
         case TOGGLE:
-            if(check_off || current.lmv==0) {
-                check_on=1;
-                check_off=0;
-            } else {
-                check_on=0;
-                check_off=1;
-                waiting_for_zero=!stopped(time(NULL));
+            switch(toggle_action()) {
+            case DO_CANCEL: check_on=check_off=bench_ok=attempts=0; break;
+            case DO_ENABLE: ask(1,0); break;
+            case DO_DISABLE:
+                if(!bench_supported(&current)) ask(0,0);
+                else if(stopped(time(NULL))) { confirm_bench=1; notice=LMV_NONE; }
+                else notice=LMV_STOPPED;
+                break;
+            case DO_NOTHING: break;
             }
-            busy=1;
             break;
         case AUTO:
+            if(!automatic && !auto_allowed(&current)) break;
             automatic=!automatic;
             dirty=1;
-            if(automatic) {
-                check_on=0;
-                check_off=1;
-                waiting_for_zero=!stopped(time(NULL));
-                busy=1;
-            }
+            if(automatic) ask(0,1);
             break;
         }
     }

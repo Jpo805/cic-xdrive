@@ -6,7 +6,7 @@
 
 BMW CIC HIGH &nbsp; · &nbsp; E & F series &nbsp; · &nbsp; QNX SH4
 
-[**Download v0.8.3**](https://github.com/josemalm32/cic-xdrive/releases/download/v0.8.3/xdrive-diagnosis-0.8.3.zip) &nbsp; · &nbsp; [Install](#installation) &nbsp; · &nbsp; [Controls](#using-idrive) &nbsp; · &nbsp; [Build](#building-from-source)
+[**Download v0.8.4**](https://github.com/josemalm32/cic-xdrive/releases/download/v0.8.4/xdrive-diagnosis-0.8.4.zip) &nbsp; · &nbsp; [Install](#installation) &nbsp; · &nbsp; [Controls](#using-idrive) &nbsp; · &nbsp; [Build](#building-from-source)
 
 </div>
 
@@ -40,14 +40,14 @@ Vehicle Information › xDrive
 └──────────────────────────────────────────┘
 ```
 
-The plugin reads the controllers once at start. It keeps scanning every 60 seconds only while xDrive is disabled, a disable was pressed or **Disable at startup** is marked, so there is no monitoring switch. The first row shows **Enabled** or **Disabled** from the controller, or the clutch state on VGSG70 and VGSG90 before any write. Speed comes from the CIC, and a dash replaces a missing or expired sample. **Faults** counts the codes reported by the DSC. A line **Waiting for zero speed** appears while a change is pending and the car is moving.
+The plugin reads the controllers once at start. It keeps scanning every 60 seconds only while xDrive is disabled, a change is pending or **Disable at startup** is marked, so there is no monitoring switch. The first row shows **Enabled** or **Disabled** from the controller, or the clutch state on VGSG70 and VGSG90 before any write. Speed comes from the CIC, and a dash replaces a missing or expired sample. **Faults** counts the codes reported by the DSC. A line **Waiting for zero speed** appears while a change is pending and the car is moving. If the car does not accept a change, the last line says so: **Rejected by the car** with the code of the controller, **Change not confirmed** or **No answer**.
 
 ## Using iDrive
 
 | Spanish | English | Action |
 | --- | --- | --- |
-| Desactivar xDrive / Activar xDrive | Disable xDrive / Enable xDrive | One button. It shows the action that applies now, writes it at zero speed and verifies it. While a disable is active the plugin repeats it every minute until you press Enable. |
-| Desactivar al arrancar | Disable at startup | Save the preference so every module start disables xDrive and begins right away. |
+| Desactivar xDrive / Activar xDrive | Disable xDrive / Enable xDrive | One button that follows the state read from the car. It writes the change at zero speed and verifies it, and reads **Cancel change** while a change is pending. A rejected change is not repeated, and one without an answer is tried three times. Once xDrive is disabled, the plugin disables it again if the car turns it back on. |
+| Desactivar al arrancar | Disable at startup | Save the preference so every module start disables xDrive and begins right away. Not available with the LMV_84. |
 | Averías | Faults | Read the DSC fault list and open the manual service controls. |
 | Datos VTG | VTG details | Open a dedicated transfer case page and request a full snapshot. |
 
@@ -57,16 +57,25 @@ Only ignition on (KL15) is needed. The engine can stay off. A missing, expired o
 
 > **No car has confirmed the disconnect yet.** The requests are the ones of the BMW diagnosis files, but so far no owner has reported a car that drives with two wheels after them. Look at the row **xDrive** and at the CFW log, which keeps the request and the exact answer of the controller, and do not count on the disconnect for a dynamometer or for towing.
 
-The change lasts for the current ignition cycle only. The controller drops it when the ignition goes off, so **Disable at startup** applies it again on each start.
+With the DSC functions the change lasts for the current ignition cycle only. The controller drops it when the ignition goes off, so **Disable at startup** applies it again on each start.
 
 | Series | Controller | Request | Confirmation |
 | --- | --- | --- | --- |
 | F | DSC `0F1620` · `0F1860` · `0F1BD0` · `0F2510` · `0F2850` | UDS `2E DB E1 00` off, `01` on (`LMV_FUNKTION`) | Read back `22 DB E1` |
-| E | DXC `0BC1` · `0BC5` · `0BC8` · `0BC9` · `0BCA` with a transfer case | KWP `31 20 01` clutch passive, `31 20 00` active (`STEUERN_KUPPLUNG`) | Reply `71 20 xx` |
+| E with VGSG70 or VGSG90 | DXC `0BC1` · `0BC5` · `0BC8` · `0BC9` · `0BCA` | KWP `31 20 01` clutch passive, `31 20 00` active (`STEUERN_KUPPLUNG`) | Reply `71 20 xx` |
+| E with LMV_84 (`1230`: E84, E70 40d) | Transfer case `0x19` | `2E F0 16 01 FF 01 4E 10` clutch open, `2E F0 16 00 FF 00 4E 20` normal (`STEUERN_PRUEFSTAND`) | Read back `22 40 12` |
 
-On the DSC `0F1060` (F10, F11) the plugin shows the state but does not change it.
+On the DSC `0F1060` (F10, F11) the plugin shows the state but does not change it, and the button says so.
 
-After a verified change the plugin waits two seconds, reads the DSC fault list and clears it without asking again. Codes go to the CFW log and no file is saved. The screen shows no result line. The CFW log keeps the answer to every write, also the rejected ones with their code. On E-series cars the plugin remembers the confirmed state for the session, because the controller has no read job for it.
+**LMV_84.** On these cars the transfer case controls its own clutch, so the plugin uses its test bench mode, a workshop function that fixes the torque request to an open clutch. The normal control of the front axle stops while it is active.
+
+- Use it in a closed area only. Do not use it on public roads.
+- It asks for a confirmation every time and never runs at startup.
+- If the state cannot be read back, the plugin sends the normal mode again.
+- Press **Enable xDrive** before you leave the area. Whether the mode ends with the ignition is not documented.
+- The DSC faults are not cleared after the change.
+
+After a verified change through the DSC the plugin waits two seconds, reads the DSC fault list and clears it without asking again. Codes go to the CFW log and no file is saved. The screen shows no result line. The CFW log keeps the answer to every write, also the rejected ones with their code. On cars with a VGSG the plugin remembers the confirmed state for the session, because the controller has no read job for it.
 
 ## DSC fault memory
 
@@ -81,7 +90,7 @@ After a verified change the plugin waits two seconds, reads the DSC fault list a
 
 Select **Refresh** to request a new snapshot or **Back** to return to the overview. Each scheduled scan also updates the detail page while it is open.
 
-| Reading | VGSG70 and VGSG90 | LMV_84 (E84) | LMV_01 |
+| Reading | VGSG70 and VGSG90 | LMV_84 (E84, E70 40d) | LMV_01 |
 | --- | --- | --- | --- |
 | Controller identification | VTG and DSC | VTG and DSC | VTG and DSC |
 | Torque | Requested and actual, Nm | Requested and actual, Nm | Requested and actual, Nm, with signal qualifiers |
@@ -97,12 +106,12 @@ A dash means no usable measurement was returned. The overview and VTG fault coun
 
 ## Installation
 
-**Everything in one package:** extract [CFW-0.12.4-xDrive-0.8.3-usb.zip](https://github.com/josemalm32/cic-xdrive/releases/download/v0.8.3/CFW-0.12.4-xDrive-0.8.3-usb.zip) at the root of an empty FAT32 USB drive and insert it with the CIC already running. It installs or updates CFW and xDrive and restarts the CIC by itself. `REMOTE_HMI` must be active.
+**Everything in one package:** extract [CFW-0.12.4-xDrive-0.8.4-usb.zip](https://github.com/josemalm32/cic-xdrive/releases/download/v0.8.4/CFW-0.12.4-xDrive-0.8.4-usb.zip) at the root of an empty FAT32 USB drive and insert it with the CIC already running. It installs or updates CFW and xDrive and restarts the CIC by itself. `REMOTE_HMI` must be active.
 
 **xDrive alone:**
 
 1. Install the [CIC Plugin Framework](https://github.com/josemalm32/cic-plugin-framework) with background HMI subscriptions (0.8.12). Enable `REMOTE_HMI` on the CIC.
-2. Download the [SH4 plugin ZIP](https://github.com/josemalm32/cic-xdrive/releases/download/v0.8.3/xdrive-diagnosis-0.8.3.zip) and extract it **inside the plugins folder** on a FAT32 USB drive.
+2. Download the [SH4 plugin ZIP](https://github.com/josemalm32/cic-xdrive/releases/download/v0.8.4/xdrive-diagnosis-0.8.4.zip) and extract it **inside the plugins folder** on a FAT32 USB drive.
 3. Insert the drive and open **Settings → CFW → Install and manage apps**. Select **xDrive** and install or update it.
 4. Restart the CIC to refresh the BMW menu entry. Open **Vehicle Information → xDrive**. The first read starts on its own.
 
@@ -143,7 +152,7 @@ python tests/run.py
 python build.py
 ```
 
-Set `QNX_HOST` and `QNX_TARGET` for a custom SDK location. The default installation is `C:/QNX630`. The build checks the ELF architecture and writes `out/xdrive-diagnosis-0.8.3.zip`. With a CFW USB ZIP as argument it also writes a single package with both: `python build.py ../cic-plugin-framework/out/CFW-0.12.4-usb.zip`.
+Set `QNX_HOST` and `QNX_TARGET` for a custom SDK location. The default installation is `C:/QNX630`. The build checks the ELF architecture and writes `out/xdrive-diagnosis-0.8.4.zip`. With a CFW USB ZIP as argument it also writes a single package with both: `python build.py ../cic-plugin-framework/out/CFW-0.12.4-usb.zip`.
 
 | Source | Responsibility |
 | --- | --- |

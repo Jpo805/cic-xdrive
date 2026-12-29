@@ -26,6 +26,26 @@ static const char *drive_label(void)
     return busy?T("Consultando...","Reading..."):DASH;
 }
 
+enum Toggle { DO_DISABLE, DO_ENABLE, DO_CANCEL, DO_NOTHING };
+
+/* The button follows the state of the car, not the last request. */
+static enum Toggle toggle_action(void)
+{
+    if(check_on || (check_off && current.lmv!=0)) return DO_CANCEL;
+    if(current.dsc_id && !switchable(&current)) return DO_NOTHING;
+    return current.lmv==0 || (forced && current.lmv!=1) ? DO_ENABLE : DO_DISABLE;
+}
+
+static const char *toggle_label(void)
+{
+    switch(toggle_action()) {
+    case DO_ENABLE: return T("Activar xDrive","Enable xDrive");
+    case DO_CANCEL: return T("Cancelar cambio","Cancel change");
+    case DO_NOTHING: return T("Cambio no disponible en este coche","Switching unavailable on this car");
+    default: return T("Desactivar xDrive","Disable xDrive");
+    }
+}
+
 static const char *service_label(void)
 {
     switch(result) {
@@ -52,7 +72,13 @@ static int rows(void *p,char out[][CICFW_ROW_MAX],int max)
 #define ROW(...) do { if(n<max) snprintf(out[n++],CICFW_ROW_MAX,__VA_ARGS__); } while(0)
 #define FIELD(k,label,fmt) do { if(v->valid&(1u<<(k))) { ROW("%s: " fmt,label,v->value[k]); } else { ROW("%s: " DASH,label); } } while(0)
 #define FLAG(k,label) ROW("%s: %s",label,!(v->valid&(1u<<(k)))?DASH:(v->value[k]?T("Sí","Yes"):"No"))
-    if(confirm_clear) {
+    if(confirm_bench) {
+        ROW("%s",T("Cancelar","Cancel"));
+        ROW("%s",T("Modo banco de pruebas de la caja","Test bench mode of the VTG"));
+        ROW("%s",T("Función de taller, sin probar","Workshop function, untested"));
+        ROW("%s",T("Solo en recinto cerrado","Closed area only"));
+        ROW("%s",T("Confirmar y abrir embrague","Confirm and open the clutch"));
+    } else if(confirm_clear) {
         ROW("%s",T("Cancelar","Cancel"));
         ROW("%s",T("Borrar todas las averías del DSC","Clear the entire DSC fault memory"));
         ROW("%s",T("Vehículo parado y motor apagado","Park vehicle and switch off engine"));
@@ -76,12 +102,18 @@ static int rows(void *p,char out[][CICFW_ROW_MAX],int max)
         if(speed<0 || now<speed_time || now-speed_time>3)
             ROW("%s: " DASH,T("Velocidad","Speed"));
         else ROW("%s: %d",T("Velocidad","Speed"),speed);
-        ROW("%s",(check_off || current.lmv==0)?T("Activar xDrive","Enable xDrive"):T("Desactivar xDrive","Disable xDrive"));
-        ROW("[%c] %s",automatic?'x':' ',T("Desactivar al arrancar","Disable at startup"));
+        ROW("%s",toggle_label());
+        if(!automatic && !auto_allowed(&current))
+            ROW("%s",T("Al arrancar: no disponible","At startup: unavailable"));
+        else ROW("[%c] %s",automatic?'x':' ',T("Desactivar al arrancar","Disable at startup"));
         if(current.fault_count<0) ROW("%s: " DASH,T("Averías","Faults"));
         else ROW("%s: %d",T("Averías","Faults"),current.fault_count);
         ROW("%s",T("Datos VTG","VTG details"));
         if((check_off || check_on) && !stopped(now)) ROW("%s",T("Esperando velocidad cero","Waiting for zero speed"));
+        else if(notice==LMV_REJECTED) ROW("%s (%02X)",T("Rechazado por el coche","Rejected by the car"),last_nrc);
+        else if(notice==LMV_UNVERIFIED) ROW("%s",T("Cambio sin confirmar","Change not confirmed"));
+        else if(notice==LMV_FAILED) ROW("%s",T("Sin respuesta","No answer"));
+        else if(notice==LMV_STOPPED) ROW("%s",T("Se requiere velocidad cero","Zero speed required"));
         if(save_error) ROW("%s",T("Error al guardar","Save failed"));
     } else {
         ROW("%s",T("Volver","Back"));
