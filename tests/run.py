@@ -11,6 +11,7 @@ CASES = [
     ("test_event.c", [src, fw, bd], [bd/"proto.c"], ["-pthread"]),
     ("test_service.c", [src, bd], [bd/"proto.c"], []),
     ("test_worker.c", [src, fw, bd], [bd/"proto.c"], ["-pthread"]),
+    ("test_lmv84_dsc.c", [src, fw, bd], [bd/"proto.c"], ["-pthread"]),
     ("test_lmv.c", [src, bd], [bd/"proto.c"], []),
     ("test_filter.c", [src, bd], [bd/"proto.c"], ["-lws2_32"] if os.name=="nt" else []),
 ]

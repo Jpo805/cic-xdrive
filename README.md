@@ -64,6 +64,7 @@ With the DSC functions the change lasts for the current ignition cycle only. The
 | F | DSC `0F1060` · `0F1620` · `0F1860` · `0F1BD0` · `0F2510` · `0F2850`, and any other that answers `22 DB E1` in a car with a transfer case | UDS `2E DB E1 00` off, `01` on (`LMV_FUNKTION`) | Read back `22 DB E1` |
 | E with VGSG70 or VGSG90 | DXC `0BC1` · `0BC5` · `0BC8` · `0BC9` · `0BCA` | KWP `31 20 01` clutch passive, `31 20 00` active (`STEUERN_KUPPLUNG`) | Reply `71 20 xx` |
 | E with LMV_84 (`1230`: E84, E70 40d) | Transfer case `0x19` | `2E F0 16 01 FF 01 4E 10` clutch open, `2E F0 16 00 FF 00 4E 20` normal (`STEUERN_PRUEFSTAND`) | Read back `22 40 12` |
+| E70 with LMV_84 that refuses `22 40 12`, DXC `0BC5` | DSC `0x29` | KWP `31 20 01` clutch passive, `31 20 00` active, after a confirmation | Reply `71 20 xx` |
 
 If the car has none of these functions, the button reads **Switching unavailable on this car**.
 
@@ -74,6 +75,8 @@ If the car has none of these functions, the button reads **Switching unavailable
 - If the state cannot be read back, the plugin sends the normal mode again.
 - Press **Enable xDrive** before you leave the area. Whether the mode ends with the ignition is not documented.
 - The DSC faults are not cleared after the change.
+
+One E70 (DSC `0BC5`, LMV_84) answers `7F 22 31` and `7F 2E 31` to the test bench mode, so it does not have it. On that car the DSC took the clutch command: the DSC stored the fault `5DE8` (clutch opened through diagnosis), and the ABS, DSC, parking brake and brake lights were on until xDrive was enabled again. The plugin uses the DSC command on an E70 only when the transfer case refuses the test bench state, with the same rules as above. Treat ABS and stability control as not working while those lights are on.
 
 After a verified change through the DSC the plugin waits two seconds, reads the DSC fault list and clears it without asking again. Codes go to the CFW log and no file is saved. The screen shows no result line. The CFW log keeps the answer to every write, also the rejected ones with their code. On cars with a VGSG the plugin remembers the confirmed state for the session, because the controller has no read job for it.
 

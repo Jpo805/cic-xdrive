@@ -264,11 +264,11 @@ static void settle(int want,enum LmvResult r,const Snapshot *s,int allowed)
     if(want && r!=LMV_STOPPED) forced=0;
     if(want?!check_on:!check_off) return;       /* cancelled meanwhile */
     if(r==LMV_STOPPED) {
-        /* A confirmed bench mode is for now, not for the next traffic light. */
-        if(bench_supported(s) && !want) { check_off=0; notice=r; }
+        /* A confirmed switch-off is for now, not for the next traffic light. */
+        if(confirm_first(s) && !want) { check_off=0; notice=r; }
         return;
     }
-    if(bench_supported(s) && !want && !allowed) {
+    if(confirm_first(s) && switchable(s) && !want && !allowed) {
         check_off=0;
         confirm_bench=!from_auto && !hidden && !details && !fault_page && stopped(time(NULL));
         return;
@@ -277,7 +277,7 @@ static void settle(int want,enum LmvResult r,const Snapshot *s,int allowed)
     if(done) {
         attempts=0;
         if(want) check_on=0;
-        else if(bench_supported(s)) check_off=0;
+        else if(confirm_first(s)) check_off=0;
         return;                                 /* otherwise the disable is kept up */
     }
     ++attempts;
@@ -405,7 +405,7 @@ static void *worker(void *unused)
             scan(&t,record,&next,full);
             if(dxc_supported(&next) && e_state>=0) next.lmv=e_state;
             if(want>=0 && next.lmv!=want && at_rest() && switchable(&next) &&
-               (want==1 || allowed || !bench_supported(&next)))
+               (want==1 || allowed || !confirm_first(&next)))
                 torque_sample(&t,&next,"before");
             if(want>=0 && lmv_supported(&next)) {
                 if(next.lmv==want) lmv=LMV_SAME;
@@ -419,13 +419,13 @@ static void *worker(void *unused)
                 }
             } else if(want>=0 && dxc_supported(&next)) {
                 if(e_state==want) lmv=LMV_SAME;
-                else {
+                else if(want==1 || allowed || !confirm_first(&next)) {
                     lmv=dxc_write(&t,record,&next,want,at_rest,&now);
-                    if(lmv==LMV_OK) { e_state=now; next.lmv=now; }
+                    if(lmv==LMV_OK || now>=0) { e_state=now; next.lmv=now; }
                 }
             } else if(want>=0) lmv=next.dsc_id?LMV_UNSUPPORTED:LMV_FAILED;
             if(lmv==LMV_STOPPED) record("xDrive write deferred: no recent zero speed");
-            if(lmv==LMV_OK && !bench_supported(&next)) { int keep=next.lmv; outcome=auto_clear(&t,&next); next.lmv=keep; }
+            if(lmv==LMV_OK && !confirm_first(&next)) { int keep=next.lmv; outcome=auto_clear(&t,&next); next.lmv=keep; }
             if(lmv==LMV_OK || lmv==LMV_UNVERIFIED) torque_sample(&t,&next,"after");
         }
         pthread_mutex_lock(&lock);
@@ -534,7 +534,7 @@ static int choose(void *p,int row)
             case DO_CANCEL: check_on=check_off=bench_ok=attempts=0; break;
             case DO_ENABLE: ask(1,0); break;
             case DO_DISABLE:
-                if(!bench_supported(&current)) ask(0,0);
+                if(!confirm_first(&current)) ask(0,0);
                 else if(stopped(time(NULL))) { confirm_bench=1; notice=LMV_NONE; }
                 else notice=LMV_STOPPED;
                 break;
