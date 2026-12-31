@@ -1,5 +1,5 @@
 from pathlib import Path
-import tempfile, subprocess
+import os, tempfile, subprocess
 root = Path(__file__).resolve().parent.parent
 fw = root.parent/"cic-plugin-framework"/"include"
 bd = root/"third_party"/"bmw-diagnostics"
@@ -12,6 +12,7 @@ CASES = [
     ("test_service.c", [src, bd], [bd/"proto.c"], []),
     ("test_worker.c", [src, fw, bd], [bd/"proto.c"], ["-pthread"]),
     ("test_lmv.c", [src, bd], [bd/"proto.c"], []),
+    ("test_filter.c", [src, bd], [bd/"proto.c"], ["-lws2_32"] if os.name=="nt" else []),
 ]
 with tempfile.TemporaryDirectory() as tmp:
     exe = Path(tmp)/"test.exe"
